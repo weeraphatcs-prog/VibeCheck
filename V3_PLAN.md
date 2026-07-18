@@ -248,8 +248,12 @@ Entities under `Data/Entities/`:
 - `QuizEntity` (Id, Title, OwnerId, CreatedAt, UpdatedAt, Questions)
 - `QuestionEntity` (Id, QuizId, Text, TimeLimitSec, Points, Order, Options)
 - `OptionEntity` (Id, QuestionId, Text, IsCorrect, Order)
-- `GameHistoryEntity` (Id, QuizId, HostId, StartedAt, EndedAt, PlayerCount, Results)
-- `PlayerResultEntity` (Id, GameHistoryId, Nickname, FinalScore, Rank)
+- `GameHistoryEntity` (Id, QuizId, HostId, StartedAt, EndedAt, PlayerCount, QuizSnapshot (jsonb), Results)
+- `PlayerResultEntity` (Id, GameHistoryId, PlayerId (Guid), DisplayName, FinalScore, Rank)
+
+**Identity rule:** `PlayerId : Guid` is the stable key across a game. `DisplayName` is a mutable presentation field. History references `PlayerId`, never nickname string — rename-safe, collision-safe. (Delta from ClassQuiz which uses `username: str` as PK, causing history breakage on rename.)
+
+**QuizSnapshot rule:** `GameHistoryEntity.QuizSnapshot` is a `jsonb` copy of the quiz + questions + options at game-start time. Mutations to `QuizEntity` after play must not change historical results. Stored via `.HasColumnType("jsonb")` on the property.
 
 ### A.3 Wire up in `Program.cs`
 
@@ -366,6 +370,34 @@ fly deploy
 
 - Revert commit; `Random.Shared` PIN + in-mem dict come back
 - Fly Postgres cluster can stay (unused) or `fly postgres destroy vibecheck-db`
+
+### A.11 Hardening deltas from ClassQuiz review
+
+Reviewed `github.com/mawoka-myblock/ClassQuiz` (Python/FastAPI/Ormar) as reference. Copy the shape, harden the semantics. These deltas are Phase A scope (data + service contract). Live/Redis deltas land in Phase D; auth in Phase B; rate limit in Phase C.
+
+| # | Weakness in ClassQuiz | VibeCheck rule (Phase A enforces) |
+|---|---|---|
+| 1 | Player identity = username string → rename breaks history | `PlayerResultEntity.PlayerId : Guid` + separate `DisplayName`; server issues Guid on join, client cannot spoof (see A.2) |
+| 2 | `GameAnswer2.right : bool` sent by client → cheatable | Server-authoritative scoring. Client submits `(SessionId, QuestionId, OptionId, ClientSubmitTicks)` only. `right`, `points`, `time_taken` computed server-side against `QuizSnapshot`. `AnswerSubmission` DTO **must not** contain `IsCorrect` or `Score` fields. |
+| 3 | `time_taken:float` sent from client | Server stores question `ShownAtUtc` when it broadcasts the question. Score uses `ServerReceivedAtUtc - ShownAtUtc`. Client tick used only for UI, discarded server-side. |
+| 4 | Redis key TTL undocumented → leak | (Deferred to Phase D Redis backplane.) Placeholder rule: every game_session key `EXPIRE 3600` on write, cleared on `GameEnded` event. Track under Phase D acceptance. |
+| 5 | Score race — HSET per answer, no atomic guard | `GameService` uses single-writer per `GameId` via `Channel<AnswerSubmission>` consumer loop. One goroutine-equivalent per game = no cross-player race. Phase D adds Lua script if Redis-backed. |
+| 6 | `GameResults.player_scores : dict[str,str]` — string score, string PK | `Dictionary<Guid, int>` in DTO; JSONB column serializes as `{"<guid>": 1234}`. |
+| 7 | Quiz mutation contaminates history | `QuizSnapshot jsonb` on `GameHistoryEntity` — full quiz+questions+options copy at `GameStarted`. Read path for history uses snapshot only, never live `QuizEntity`. |
+| 8 | Socket event contract untyped / partly TODO | SignalR `IGameHubClient` + `IGameHub` typed C# interfaces. Every server-push method (`QuestionShown`, `TimerTick`, `AnswerAccepted`, `QuestionResults`, `GameEnded`) declared. Compile-time contract enforcement. (Phase A scaffolds interfaces; hub methods wired incrementally.) |
+| 9 | Ormar ORM stagnant (last active 2024) | EF Core 10.* (fallback 9.*). Migrations first-class. Documented in A.1. |
+| 10 | Question `time: str` in ClassQuiz (stringly-typed) | `QuestionEntity.TimeLimitSec : int` (already correct in A.2). |
+
+**Extra Phase A acceptance items:**
+- [ ] `AnswerSubmission` DTO has no `IsCorrect` / `Score` / `TimeTaken` client-writable fields — grep confirms
+- [ ] `GameHistoryEntity.QuizSnapshot` populated at game-start; verified by mutating quiz post-game and confirming history unchanged
+- [ ] `PlayerResultEntity` FK is `PlayerId Guid`, not nickname — schema check
+- [ ] SignalR hub interfaces `IGameHubClient` + `IGameHub` exist with typed method signatures (even if some methods TODO for later phases)
+
+Cross-phase reminders (do not implement in A, but referenced from A.11):
+- Phase B: `UserEntity.AuthType` enum {Local, Google} — mirror ClassQuiz `UserAuthTypes` minus GitHub/Custom
+- Phase C: rate limit per-`ConnectionId` + per-`GamePin` on answer submit
+- Phase D: Redis backplane TTL discipline (item 4), single-writer atomicity via Lua (item 5), load test 500 concurrent
 
 ---
 
