@@ -2,8 +2,16 @@ using KahootClone.Components;
 using KahootClone.Hubs;
 using KahootClone.Models;
 using KahootClone.Services;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -14,6 +22,8 @@ builder.Services.AddSingleton<TimerService>();
 builder.Services.AddHostedService<SessionCleanupService>();
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 // Seed demo quiz
 {
