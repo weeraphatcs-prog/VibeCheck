@@ -13,13 +13,7 @@ public record QuizQuestionDto(
 
 public interface IGameService
 {
-    Quiz CreateQuiz(string title, IEnumerable<QuizQuestionDto> questions);
-    Quiz UpdateQuiz(Guid id, string title, IEnumerable<QuizQuestionDto> questions);
-    IEnumerable<Quiz> GetAllQuizzes();
-    Quiz? GetQuiz(Guid id);
-    bool DeleteQuiz(Guid id);
-
-    GameSession CreateSession(Guid quizId);
+    Task<GameSession> CreateSessionAsync(Guid quizId, CancellationToken ct = default);
     GameSession? GetSession(string pin);
     bool RemoveSession(string pin);
     IEnumerable<GameSession> GetAllSessions();
@@ -36,4 +30,6 @@ public interface IGameService
     GameSession? EndQuestion(string pin);
     GameSession? NextStep(string pin);
     GameSession? EndGame(string pin);
+
+    bool IsQuizInActiveSession(Guid quizId);
 }

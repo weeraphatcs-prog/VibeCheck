@@ -21,7 +21,7 @@ public class GameHub : Hub
     public async Task HostCreateSession(Guid quizId)
     {
         GameSession session;
-        try { session = _gameService.CreateSession(quizId); }
+        try { session = await _gameService.CreateSessionAsync(quizId); }
         catch (ArgumentException ex) { await SendError(ex.Message); return; }
 
         _gameService.RegisterHost(session.Pin, Context.ConnectionId);

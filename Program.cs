@@ -1,8 +1,10 @@
 using KahootClone.Components;
+using KahootClone.Data;
 using KahootClone.Hubs;
 using KahootClone.Models;
 using KahootClone.Services;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,28 +23,23 @@ builder.Services.AddSingleton<IGameService, GameService>();
 builder.Services.AddSingleton<TimerService>();
 builder.Services.AddHostedService<SessionCleanupService>();
 
+var connString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? Environment.GetEnvironmentVariable("DATABASE_URL")
+    ?? throw new InvalidOperationException(
+        "No database connection: set ConnectionStrings:DefaultConnection or DATABASE_URL");
+builder.Services.AddDbContext<AppDbContext>(opts => opts.UseNpgsql(connString));
+builder.Services.AddScoped<IQuizRepository, QuizRepository>();
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
 
-// Seed demo quiz
+// Apply migrations + seed demo quiz
+using (var scope = app.Services.CreateScope())
 {
-    var svc = app.Services.GetRequiredService<IGameService>();
-    svc.CreateQuiz("Demo Quiz", new[]
-    {
-        new QuizQuestionDto("What is 2 + 2?", new List<QuizOption>
-        {
-            new("3", false), new("4", true), new("5", false), new("6", false),
-        }, TimeLimitSec: 15),
-        new QuizQuestionDto("Capital of France?", new List<QuizOption>
-        {
-            new("London", false), new("Berlin", false), new("Paris", true), new("Madrid", false),
-        }, TimeLimitSec: 20),
-        new QuizQuestionDto("Which language runs natively in browsers?", new List<QuizOption>
-        {
-            new("Python", false), new("Java", false), new("C#", false), new("JavaScript", true),
-        }, TimeLimitSec: 20),
-    });
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+    await Seeder.SeedAsync(db);
 }
 
 if (!app.Environment.IsDevelopment())

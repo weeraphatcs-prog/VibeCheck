@@ -1,6 +1,6 @@
 @page "/quizzes"
 @rendermode InteractiveServer
-@inject IGameService GameService
+@inject IQuizRepository QuizRepo
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -60,18 +60,18 @@
 @code {
     List<Quiz> _quizzes = [];
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        Reload();
+        await Reload();
     }
 
     private async Task Delete(Guid id)
     {
         bool ok = await JS.InvokeAsync<bool>("confirm", "Delete this quiz?");
         if (!ok) return;
-        GameService.DeleteQuiz(id);
-        Reload();
+        await QuizRepo.DeleteAsync(id);
+        await Reload();
     }
 
-    private void Reload() => _quizzes = GameService.GetAllQuizzes().ToList();
+    private async Task Reload() => _quizzes = (await QuizRepo.ListAsync()).ToList();
 }

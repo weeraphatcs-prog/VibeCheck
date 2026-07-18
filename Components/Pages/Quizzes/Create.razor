@@ -1,6 +1,6 @@
 @page "/quizzes/create"
 @rendermode InteractiveServer
-@inject IGameService GameService
+@inject IQuizRepository QuizRepo
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -199,7 +199,7 @@
         if (_questions.Count > 1) _questions.RemoveAt(index);
     }
 
-    private void Submit()
+    private async Task Submit()
     {
         _error = null;
         if (_title.Trim().Length == 0) { _error = "Quiz title is required."; return; }
@@ -218,7 +218,7 @@
                 q.Options.Select((o, i) => new QuizOption(o.Trim(), i == q.CorrectIndex)).ToList(),
                 q.TimeLimitSec
             )).ToArray();
-            GameService.CreateQuiz(_title.Trim(), dtos);
+            await QuizRepo.CreateAsync(_title.Trim(), dtos);
             Nav.NavigateTo("/quizzes");
         }
         catch (ArgumentException ex)

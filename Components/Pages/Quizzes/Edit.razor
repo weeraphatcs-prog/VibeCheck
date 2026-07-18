@@ -1,5 +1,6 @@
 @page "/quizzes/{Id:guid}/edit"
 @rendermode InteractiveServer
+@inject IQuizRepository QuizRepo
 @inject IGameService GameService
 @inject NavigationManager Nav
 
@@ -116,9 +117,9 @@
     string? _error;
     List<QuestionFormModel> _questions = [];
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        var quiz = GameService.GetQuiz(Id);
+        var quiz = await QuizRepo.GetAsync(Id);
         if (quiz == null) { Nav.NavigateTo("/quizzes"); return; }
 
         _title = quiz.Title;
@@ -143,10 +144,16 @@
         if (_questions.Count > 1) _questions.RemoveAt(index);
     }
 
-    private void Submit()
+    private async Task Submit()
     {
         _error = null;
         if (_title.Trim().Length == 0) { _error = "Quiz title is required."; return; }
+
+        if (GameService.IsQuizInActiveSession(Id))
+        {
+            _error = "Quiz is in use by an active game";
+            return;
+        }
 
         for (int i = 0; i < _questions.Count; i++)
         {
@@ -162,7 +169,7 @@
                 q.Options.Select((o, i) => new QuizOption(o.Trim(), i == q.CorrectIndex)).ToList(),
                 q.TimeLimitSec
             )).ToArray();
-            GameService.UpdateQuiz(Id, _title.Trim(), dtos);
+            await QuizRepo.UpdateAsync(Id, _title.Trim(), dtos);
             Nav.NavigateTo("/quizzes");
         }
         catch (Exception ex)

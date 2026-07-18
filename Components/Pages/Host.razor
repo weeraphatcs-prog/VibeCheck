@@ -2,7 +2,7 @@
 @rendermode InteractiveServer
 @using QRCoder
 @inject NavigationManager Nav
-@inject IGameService GameService
+@inject IQuizRepository QuizRepo
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
@@ -223,9 +223,9 @@
     List<LeaderEntry> _leaderboard = [];
     bool _muted;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        _quizzes = GameService.GetAllQuizzes().ToList();
+        _quizzes = (await QuizRepo.ListAsync()).ToList();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

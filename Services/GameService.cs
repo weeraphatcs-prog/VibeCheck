@@ -5,80 +5,22 @@ namespace KahootClone.Services;
 
 public class GameService : IGameService
 {
-    private readonly ConcurrentDictionary<Guid, Quiz> _quizzes = new();
     private readonly ConcurrentDictionary<string, GameSession> _sessions = new();
+    private readonly IServiceScopeFactory _scopeFactory;
 
-    public Quiz CreateQuiz(string title, IEnumerable<QuizQuestionDto> questions)
+    public GameService(IServiceScopeFactory scopeFactory)
     {
-        var questionList = questions.ToList();
-        if (!questionList.Any())
-            throw new ArgumentException("Quiz must have at least 1 question");
-        if (title.Length > GameConstants.MaxQuizTitleLength)
-            throw new ArgumentException($"Title max {GameConstants.MaxQuizTitleLength} chars");
-
-        foreach (var q in questionList)
-        {
-            if (q.Options.Count(o => o.IsCorrect) != 1)
-                throw new ArgumentException($"Question '{q.Text}' must have exactly 1 correct answer");
-            if (q.Options.Count < GameConstants.MinOptionsPerQuestion || q.Options.Count > GameConstants.MaxOptionsPerQuestion)
-                throw new ArgumentException($"Question must have {GameConstants.MinOptionsPerQuestion}-{GameConstants.MaxOptionsPerQuestion} options");
-        }
-
-        var quiz = new Quiz
-        {
-            Title = title,
-            Questions = questionList.Select(q => new QuizQuestion
-            {
-                Text = q.Text,
-                Options = q.Options,
-                TimeLimitSec = q.TimeLimitSec,
-                Points = q.Points,
-            }).ToList(),
-        };
-        _quizzes[quiz.Id] = quiz;
-        return quiz;
+        _scopeFactory = scopeFactory;
     }
 
-    public IEnumerable<Quiz> GetAllQuizzes() => _quizzes.Values;
-    public Quiz? GetQuiz(Guid id) => _quizzes.GetValueOrDefault(id);
-    public bool DeleteQuiz(Guid id) => _quizzes.TryRemove(id, out _);
-
-    public Quiz UpdateQuiz(Guid id, string title, IEnumerable<QuizQuestionDto> questions)
+    public async Task<GameSession> CreateSessionAsync(Guid quizId, CancellationToken ct = default)
     {
-        if (!_quizzes.TryGetValue(id, out var existing))
-            throw new ArgumentException("Quiz not found");
-        if (_sessions.Values.Any(s => s.Quiz.Id == id && s.Phase != GamePhase.Finished))
-            throw new InvalidOperationException("Quiz is in use by an active game");
-
-        var questionList = questions.ToList();
-        if (!questionList.Any())
-            throw new ArgumentException("Quiz must have at least 1 question");
-        if (title.Length > GameConstants.MaxQuizTitleLength)
-            throw new ArgumentException($"Title max {GameConstants.MaxQuizTitleLength} chars");
-
-        foreach (var q in questionList)
+        Quiz quiz;
+        using (var scope = _scopeFactory.CreateScope())
         {
-            if (q.Options.Count(o => o.IsCorrect) != 1)
-                throw new ArgumentException($"Question '{q.Text}' must have exactly 1 correct answer");
-            if (q.Options.Count < GameConstants.MinOptionsPerQuestion || q.Options.Count > GameConstants.MaxOptionsPerQuestion)
-                throw new ArgumentException($"Question must have {GameConstants.MinOptionsPerQuestion}-{GameConstants.MaxOptionsPerQuestion} options");
+            var repo = scope.ServiceProvider.GetRequiredService<IQuizRepository>();
+            quiz = await repo.GetAsync(quizId, ct) ?? throw new ArgumentException("Quiz not found");
         }
-
-        existing.Title = title;
-        existing.Questions.Clear();
-        existing.Questions.AddRange(questionList.Select(q => new QuizQuestion
-        {
-            Text = q.Text,
-            Options = q.Options,
-            TimeLimitSec = q.TimeLimitSec,
-            Points = q.Points,
-        }));
-        return existing;
-    }
-
-    public GameSession CreateSession(Guid quizId)
-    {
-        var quiz = GetQuiz(quizId) ?? throw new ArgumentException("Quiz not found");
         var session = new GameSession { Pin = GeneratePin(), Quiz = quiz };
         _sessions[session.Pin] = session;
         return session;
@@ -87,6 +29,9 @@ public class GameService : IGameService
     public GameSession? GetSession(string pin) => _sessions.GetValueOrDefault(pin);
     public bool RemoveSession(string pin) => _sessions.TryRemove(pin, out _);
     public IEnumerable<GameSession> GetAllSessions() => _sessions.Values;
+
+    public bool IsQuizInActiveSession(Guid quizId) =>
+        _sessions.Values.Any(s => s.Quiz.Id == quizId && s.Phase != GamePhase.Finished);
 
     public JoinResult JoinSession(string pin, string connectionId, string nickname)
     {
