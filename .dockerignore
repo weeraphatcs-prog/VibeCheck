@@ -1,7 +1,8 @@
-bin/
-obj/
+**/bin/
+**/obj/
 .git/
 .github/
 .claude/
+tests/
 *.user
 *.suo
