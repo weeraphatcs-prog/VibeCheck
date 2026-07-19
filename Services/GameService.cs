@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using KahootClone.Models;
 
 namespace KahootClone.Services;
@@ -187,7 +188,7 @@ public class GameService : IGameService
     {
         for (int i = 0; i < 20; i++)
         {
-            var pin = Random.Shared.Next(100000, 999999).ToString();
+            var pin = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             if (!_sessions.ContainsKey(pin)) return pin;
         }
         throw new InvalidOperationException("Cannot generate unique PIN");

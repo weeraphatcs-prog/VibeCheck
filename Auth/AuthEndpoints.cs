@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace KahootClone.Auth;
 
@@ -12,7 +13,11 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/auth");
 
-        group.MapPost("/register", async (
+        var rateLimitDisabled = string.Equals(
+            Environment.GetEnvironmentVariable("RATE_LIMIT_DISABLED"), "true",
+            StringComparison.OrdinalIgnoreCase);
+
+        var register = group.MapPost("/register", async (
             [FromForm] string email,
             [FromForm] string password,
             [FromForm] string? returnUrl,
@@ -40,7 +45,7 @@ public static class AuthEndpoints
             return Results.Redirect(SafeReturnUrl(returnUrl));
         });
 
-        group.MapPost("/login", async (
+        var login = group.MapPost("/login", async (
             [FromForm] string email,
             [FromForm] string password,
             [FromForm] string? returnUrl,
@@ -61,6 +66,12 @@ public static class AuthEndpoints
             }
             return Results.Redirect(SafeReturnUrl(returnUrl));
         });
+
+        if (!rateLimitDisabled)
+        {
+            register.RequireRateLimiting("login");
+            login.RequireRateLimiting("login");
+        }
 
         group.MapPost("/logout", async (SignInManager<AppUser> signInManager) =>
         {

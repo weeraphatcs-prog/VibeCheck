@@ -12,6 +12,14 @@ public class GameHub : Hub
     private readonly TimerService _timerService;
     private readonly IHubContext<GameHub> _hubContext;
 
+    private static readonly bool RateLimitDisabled = string.Equals(
+        Environment.GetEnvironmentVariable("RATE_LIMIT_DISABLED"), "true",
+        StringComparison.OrdinalIgnoreCase);
+    private static readonly ConnectionRateLimiter JoinLimiter =
+        new(limit: 5, window: TimeSpan.FromSeconds(10));
+    private static readonly ConnectionRateLimiter SubmitLimiter =
+        new(limit: 30, window: TimeSpan.FromSeconds(10));
+
     public GameHub(IGameService gameService, TimerService timerService, IHubContext<GameHub> hubContext)
     {
         _gameService = gameService;
@@ -77,6 +85,9 @@ public class GameHub : Hub
     [AllowAnonymous]
     public async Task JoinGame(string pin, string nickname)
     {
+        if (!RateLimitDisabled && !JoinLimiter.TryAcquire(Context.ConnectionId))
+        { await SendError("Too many attempts, slow down"); return; }
+
         var result = _gameService.JoinSession(pin, Context.ConnectionId, nickname);
         if (!result.Success) { await SendError(result.Error!); return; }
 
@@ -90,6 +101,9 @@ public class GameHub : Hub
     [AllowAnonymous]
     public async Task SubmitAnswer(string pin, int optionIndex)
     {
+        if (!RateLimitDisabled && !SubmitLimiter.TryAcquire(Context.ConnectionId))
+        { await SendError("Too many attempts, slow down"); return; }
+
         var result = _gameService.SubmitAnswer(pin, Context.ConnectionId, optionIndex);
         if (!result.Success) { await SendError(result.Error!); return; }
 
@@ -111,6 +125,9 @@ public class GameHub : Hub
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        JoinLimiter.Forget(Context.ConnectionId);
+        SubmitLimiter.Forget(Context.ConnectionId);
+
         var pin = _gameService.FindPinByConnection(Context.ConnectionId);
         if (pin != null)
         {

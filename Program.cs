@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using KahootClone.Auth;
 using KahootClone.Components;
 using KahootClone.Data;
@@ -24,6 +25,27 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<IGameService, GameService>();
 builder.Services.AddSingleton<TimerService>();
 builder.Services.AddHostedService<SessionCleanupService>();
+
+var rateLimitDisabled = string.Equals(
+    Environment.GetEnvironmentVariable("RATE_LIMIT_DISABLED"), "true",
+    StringComparison.OrdinalIgnoreCase);
+
+if (!rateLimitDisabled)
+{
+    builder.Services.AddRateLimiter(o =>
+    {
+        o.RejectionStatusCode = 429;
+
+        o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = 5,
+                QueueLimit = 0,
+            }));
+    });
+}
 
 var rawConn = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? Environment.GetEnvironmentVariable("DATABASE_URL")
@@ -93,11 +115,16 @@ using (var scope = app.Services.CreateScope())
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+    app.UseHttpsRedirection();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+if (!rateLimitDisabled)
+    app.UseRateLimiter();
 
 app.UseAntiforgery();
 
