@@ -686,6 +686,32 @@ No CORS — same-origin only.
 
 - Rate-limit fails-open: `if (RATE_LIMIT_DISABLED) skip;` — env flag safety valve
 
+### C.10 Hardening deltas (as shipped, commit `9710c7e`)
+
+Locked decisions (see resume conversation 2026-07-19):
+
+| # | Decision | Rationale |
+|---|----------|-----------|
+| 1 | In-mem RateLimiter, no Redis backing | Fly Month 1 = single VM. Redis deferred to Phase D/E when scale-out. |
+| 2 | Per-IP partition only (no per-email combo) | Simple; ClassQuiz uses same. Distributed brute-force per account = Phase D concern. |
+| 3 | SignalR hub RL = static `ConnectionRateLimiter` (in-mem sliding window per `ConnectionId`) | No external dep. Cleared on `OnDisconnectedAsync`. Limits: `JoinGame` 5/10s, `SubmitAnswer` 30/10s. |
+| 4 | `RandomNumberGenerator.GetInt32(100000, 1000000)` (exclusive upper) | V3_PLAN.md wrote `(100000, 999999)` inclusive-style; corrected to `1000000` since `GetInt32` upper bound is exclusive. |
+| 5 | `RATE_LIMIT_DISABLED=true` skips both `AddRateLimiter`/`UseRateLimiter` AND hub limiter checks | Same env flag drives both — one kill-switch. |
+| 6 | `CSP` includes `'unsafe-eval'` for Blazor | Blazor Server bootstrap uses `eval` in some interop paths on top of `'unsafe-inline'`. Cannot remove without SSR rewrite. |
+| 7 | `AllowedHosts` prod = `vibecheck-red-seastar-2036.fly.dev` only | DuckDNS subdomain not provisioned yet. Update when custom domain lands (Phase E/F). |
+| 8 | `UseHsts` + `UseHttpsRedirection` only in non-Dev | Local `http` launch profile stays working. Fly `force_https = true` handles edge; app redirect covers internal HTTP. |
+
+**Acceptance SKIPPED** by user — same pattern as Phase B.7. Verify in prod on Fly:
+- `curl -s -X POST https://vibecheck-red-seastar-2036.fly.dev/auth/login` × 6 → 6th returns 429
+- `curl -I http://vibecheck-red-seastar-2036.fly.dev/` → 301 + HSTS header on subsequent HTTPS
+- `curl -H "Host: evil.com" https://vibecheck-red-seastar-2036.fly.dev/` → 400
+- SignalR spam `JoinGame` × 6 from single client → 6th → `Error("Too many attempts, slow down")`
+
+Cross-phase reminders (not implemented in C):
+- Phase D: replace in-mem sliding window with Redis-backed limiter when scaling past 1 VM
+- Phase D: revisit `AllowedHosts` + CSP when custom domain assigned
+- Phase E: `ForwardedHeaders` currently trusts all upstream (`KnownProxies.Clear()`); tighten to Nginx container IP on Oracle
+
 ---
 
 ## Phase D — Scale, Optimize, Load Test (Days 12-15)
