@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Threading.RateLimiting;
 using KahootClone.Auth;
 using KahootClone.Components;
@@ -7,6 +8,7 @@ using KahootClone.Models;
 using KahootClone.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -19,9 +21,34 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(o =>
+    {
+        o.DisconnectedCircuitMaxRetained = 100;
+        o.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3);
+        o.JSInteropDefaultCallTimeout = TimeSpan.FromMinutes(1);
+        o.DetailedErrors = builder.Environment.IsDevelopment();
+    });
 
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(o =>
+{
+    o.MaximumReceiveMessageSize = 16 * 1024;
+    o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    o.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+    o.HandshakeTimeout = TimeSpan.FromSeconds(15);
+    o.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
+
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<BrotliCompressionProvider>();
+    o.Providers.Add<GzipCompressionProvider>();
+    o.MimeTypes = ResponseCompressionDefaults.MimeTypes
+        .Concat(new[] { "application/json", "text/javascript" });
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+
 builder.Services.AddSingleton<IGameService, GameService>();
 builder.Services.AddSingleton<TimerService>();
 builder.Services.AddHostedService<SessionCleanupService>();
@@ -103,6 +130,7 @@ if (!string.IsNullOrEmpty(googleClientId) && !string.IsNullOrEmpty(googleClientS
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+app.UseResponseCompression();
 
 // Apply migrations + seed demo quiz
 using (var scope = app.Services.CreateScope())
