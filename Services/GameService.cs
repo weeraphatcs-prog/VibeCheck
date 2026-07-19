@@ -13,13 +13,13 @@ public class GameService : IGameService
         _scopeFactory = scopeFactory;
     }
 
-    public async Task<GameSession> CreateSessionAsync(Guid quizId, CancellationToken ct = default)
+    public async Task<GameSession> CreateSessionAsync(Guid quizId, Guid? currentUserId, CancellationToken ct = default)
     {
         Quiz quiz;
         using (var scope = _scopeFactory.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<IQuizRepository>();
-            quiz = await repo.GetAsync(quizId, ct) ?? throw new ArgumentException("Quiz not found");
+            quiz = await repo.GetAsync(quizId, currentUserId, ct) ?? throw new ArgumentException("Quiz not found");
         }
         var session = new GameSession { Pin = GeneratePin(), Quiz = quiz };
         _sessions[session.Pin] = session;

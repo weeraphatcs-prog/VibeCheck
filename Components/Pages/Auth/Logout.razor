@@ -1,0 +1,16 @@
+@page "/logout"
+
+<PageTitle>Sign out - VibeCheck</PageTitle>
+
+<div class="flex flex-col items-center justify-center min-h-screen bg-background gap-6 p-gutter">
+    <h1 class="text-headline-md text-on-surface">Sign out?</h1>
+
+    <form method="post" action="/auth/logout" class="flex flex-col gap-3 w-full max-w-xs">
+        <AntiforgeryToken />
+        <button type="submit"
+                class="bg-primary text-on-primary font-bold text-body-lg py-3 rounded-full hover:opacity-90">
+            Sign out
+        </button>
+        <a href="/" class="text-center text-primary text-body-md">Cancel</a>
+    </form>
+</div>

@@ -1,6 +1,8 @@
 @page "/host"
 @rendermode InteractiveServer
+@attribute [Authorize]
 @using QRCoder
+@using KahootClone.Auth
 @inject NavigationManager Nav
 @inject IQuizRepository QuizRepo
 @inject IJSRuntime JS
@@ -223,9 +225,12 @@
     List<LeaderEntry> _leaderboard = [];
     bool _muted;
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
-        _quizzes = (await QuizRepo.ListAsync()).ToList();
+        var userId = (await AuthState!).User.GetUserId();
+        _quizzes = (await QuizRepo.ListAsync(userId)).ToList();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

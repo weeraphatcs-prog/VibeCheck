@@ -13,7 +13,7 @@ public record QuizQuestionDto(
 
 public interface IGameService
 {
-    Task<GameSession> CreateSessionAsync(Guid quizId, CancellationToken ct = default);
+    Task<GameSession> CreateSessionAsync(Guid quizId, Guid? currentUserId, CancellationToken ct = default);
     GameSession? GetSession(string pin);
     bool RemoveSession(string pin);
     IEnumerable<GameSession> GetAllSessions();

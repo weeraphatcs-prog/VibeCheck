@@ -11,11 +11,11 @@ public class QuizRepository : IQuizRepository
 
     public QuizRepository(AppDbContext db) => _db = db;
 
-    public async Task<Quiz> CreateAsync(string title, IEnumerable<QuizQuestionDto> questions, CancellationToken ct = default)
+    public async Task<Quiz> CreateAsync(string title, IEnumerable<QuizQuestionDto> questions, Guid ownerId, CancellationToken ct = default)
     {
         var list = ValidateAndMaterialize(title, questions);
 
-        var entity = new QuizEntity { Title = title };
+        var entity = new QuizEntity { Title = title, OwnerId = ownerId };
         for (int qi = 0; qi < list.Count; qi++)
         {
             var qDto = list[qi];
@@ -39,12 +39,15 @@ public class QuizRepository : IQuizRepository
         return Map(entity);
     }
 
-    public async Task<Quiz> UpdateAsync(Guid id, string title, IEnumerable<QuizQuestionDto> questions, CancellationToken ct = default)
+    public async Task<Quiz> UpdateAsync(Guid id, string title, IEnumerable<QuizQuestionDto> questions, Guid ownerId, CancellationToken ct = default)
     {
         var entity = await _db.Quizzes
             .Include(q => q.Questions).ThenInclude(q => q.Options)
             .FirstOrDefaultAsync(q => q.Id == id, ct)
             ?? throw new ArgumentException("Quiz not found");
+
+        if (entity.OwnerId != ownerId)
+            throw new UnauthorizedAccessException("Not quiz owner");
 
         var list = ValidateAndMaterialize(title, questions);
 
@@ -76,20 +79,23 @@ public class QuizRepository : IQuizRepository
         return Map(entity);
     }
 
-    public async Task<Quiz?> GetAsync(Guid id, CancellationToken ct = default)
+    public async Task<Quiz?> GetAsync(Guid id, Guid? currentUserId, CancellationToken ct = default)
     {
         var entity = await _db.Quizzes
             .AsNoTracking()
             .Include(q => q.Questions.OrderBy(qq => qq.Order))
                 .ThenInclude(q => q.Options.OrderBy(oo => oo.Order))
             .FirstOrDefaultAsync(q => q.Id == id, ct);
-        return entity == null ? null : Map(entity);
+        if (entity == null) return null;
+        if (entity.OwnerId != null && entity.OwnerId != currentUserId) return null;
+        return Map(entity);
     }
 
-    public async Task<IReadOnlyList<Quiz>> ListAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<Quiz>> ListAsync(Guid? currentUserId, CancellationToken ct = default)
     {
         var entities = await _db.Quizzes
             .AsNoTracking()
+            .Where(q => q.OwnerId == null || q.OwnerId == currentUserId)
             .Include(q => q.Questions.OrderBy(qq => qq.Order))
                 .ThenInclude(q => q.Options.OrderBy(oo => oo.Order))
             .OrderByDescending(q => q.CreatedAt)
@@ -97,10 +103,11 @@ public class QuizRepository : IQuizRepository
         return entities.Select(Map).ToList();
     }
 
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct = default)
+    public async Task<bool> DeleteAsync(Guid id, Guid ownerId, CancellationToken ct = default)
     {
         var entity = await _db.Quizzes.FindAsync(new object[] { id }, ct);
         if (entity == null) return false;
+        if (entity.OwnerId != ownerId) return false;
         _db.Quizzes.Remove(entity);
         await _db.SaveChangesAsync(ct);
         return true;
@@ -129,6 +136,7 @@ public class QuizRepository : IQuizRepository
     {
         Id = e.Id,
         Title = e.Title,
+        OwnerId = e.OwnerId,
         CreatedAt = e.CreatedAt,
         Questions = e.Questions
             .OrderBy(q => q.Order)

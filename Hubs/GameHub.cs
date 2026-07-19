@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using KahootClone.Auth;
 using KahootClone.Models;
 using KahootClone.Services;
 
@@ -18,10 +20,11 @@ public class GameHub : Hub
     }
 
     // Host: create session for an existing quiz
+    [Authorize]
     public async Task HostCreateSession(Guid quizId)
     {
         GameSession session;
-        try { session = await _gameService.CreateSessionAsync(quizId); }
+        try { session = await _gameService.CreateSessionAsync(quizId, Context.User.GetUserId()); }
         catch (ArgumentException ex) { await SendError(ex.Message); return; }
 
         _gameService.RegisterHost(session.Pin, Context.ConnectionId);
@@ -30,6 +33,7 @@ public class GameHub : Hub
     }
 
     // Host: start the game (moves from Lobby → first question)
+    [Authorize]
     public async Task StartGame(string pin)
     {
         if (!IsHost(pin)) { await SendError("Not authorized"); return; }
@@ -41,6 +45,7 @@ public class GameHub : Hub
     }
 
     // Host: advance game state (ShowAnswers→Leaderboard, Leaderboard→next question or Finished)
+    [Authorize]
     public async Task NextStep(string pin)
     {
         if (!IsHost(pin)) { await SendError("Not authorized"); return; }
@@ -69,6 +74,7 @@ public class GameHub : Hub
     }
 
     // Player: join a session in lobby
+    [AllowAnonymous]
     public async Task JoinGame(string pin, string nickname)
     {
         var result = _gameService.JoinSession(pin, Context.ConnectionId, nickname);
@@ -81,6 +87,7 @@ public class GameHub : Hub
     }
 
     // Player: submit answer
+    [AllowAnonymous]
     public async Task SubmitAnswer(string pin, int optionIndex)
     {
         var result = _gameService.SubmitAnswer(pin, Context.ConnectionId, optionIndex);
@@ -122,6 +129,7 @@ public class GameHub : Hub
         await base.OnDisconnectedAsync(exception);
     }
 
+    [Authorize]
     public async Task HostJoin(string pin)
     {
         var session = _gameService.GetSession(pin);

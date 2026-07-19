@@ -1,0 +1,68 @@
+@page "/login"
+@using Microsoft.AspNetCore.Authentication.Google
+
+<PageTitle>Sign in - VibeCheck</PageTitle>
+
+<div class="flex flex-col items-center justify-center min-h-screen bg-background gap-6 p-gutter">
+    <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-primary text-4xl">sensors</span>
+        <span class="font-headline text-headline-md tracking-tighter text-primary font-black">VibeCheck</span>
+    </div>
+
+    <h1 class="text-headline-md text-on-surface">Sign in</h1>
+
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="w-full max-w-xs bg-error-container text-on-error-container rounded p-3 text-body-md">
+            @ErrorMessage(Error)
+        </div>
+    }
+
+    <form method="post" action="/auth/login" class="flex flex-col gap-3 w-full max-w-xs">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <label class="flex flex-col gap-1">
+            <span class="text-body-md text-on-surface-variant">Email</span>
+            <input type="email" name="email" required autocomplete="email"
+                   class="rounded p-3 bg-surface-container text-on-surface" />
+        </label>
+        <label class="flex flex-col gap-1">
+            <span class="text-body-md text-on-surface-variant">Password</span>
+            <input type="password" name="password" required autocomplete="current-password"
+                   class="rounded p-3 bg-surface-container text-on-surface" />
+        </label>
+        <button type="submit"
+                class="bg-primary text-on-primary font-bold text-body-lg py-3 rounded-full hover:opacity-90">
+            Sign in
+        </button>
+    </form>
+
+    <form method="post" action="/auth/external-login" class="w-full max-w-xs">
+        <AntiforgeryToken />
+        <input type="hidden" name="provider" value="@GoogleDefaults.AuthenticationScheme" />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <button type="submit"
+                class="w-full flex items-center justify-center gap-2 bg-surface-container text-on-surface font-bold text-body-lg py-3 rounded-full hover:bg-surface-container-high">
+            <span class="material-symbols-outlined">login</span>
+            Continue with Google
+        </button>
+    </form>
+
+    <a href="/register" class="text-primary text-body-md">Create account</a>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+
+    static string ErrorMessage(string code) => code switch
+    {
+        "invalid" => "Invalid email or password.",
+        "external_no_info" => "External sign-in failed. Try again.",
+        "external_no_email" => "Provider did not return an email address.",
+        "external_create_failed" => "Could not create account from external login.",
+        "external_link_failed" => "Could not link external login.",
+        _ when code.StartsWith("external:") => code["external:".Length..],
+        _ => code,
+    };
+}

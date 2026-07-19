@@ -1,0 +1,45 @@
+@page "/register"
+
+<PageTitle>Register - VibeCheck</PageTitle>
+
+<div class="flex flex-col items-center justify-center min-h-screen bg-background gap-6 p-gutter">
+    <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-primary text-4xl">sensors</span>
+        <span class="font-headline text-headline-md tracking-tighter text-primary font-black">VibeCheck</span>
+    </div>
+
+    <h1 class="text-headline-md text-on-surface">Create account</h1>
+
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="w-full max-w-xs bg-error-container text-on-error-container rounded p-3 text-body-md">
+            @Error
+        </div>
+    }
+
+    <form method="post" action="/auth/register" class="flex flex-col gap-3 w-full max-w-xs">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <label class="flex flex-col gap-1">
+            <span class="text-body-md text-on-surface-variant">Email</span>
+            <input type="email" name="email" required autocomplete="email"
+                   class="rounded p-3 bg-surface-container text-on-surface" />
+        </label>
+        <label class="flex flex-col gap-1">
+            <span class="text-body-md text-on-surface-variant">Password (min 8 chars, incl digit)</span>
+            <input type="password" name="password" required minlength="8" autocomplete="new-password"
+                   class="rounded p-3 bg-surface-container text-on-surface" />
+        </label>
+        <button type="submit"
+                class="bg-primary text-on-primary font-bold text-body-lg py-3 rounded-full hover:opacity-90">
+            Register
+        </button>
+    </form>
+
+    <a href="/login" class="text-primary text-body-md">Already have an account? Sign in</a>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+}

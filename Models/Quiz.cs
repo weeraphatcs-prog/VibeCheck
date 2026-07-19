@@ -14,6 +14,7 @@ public class Quiz
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Title { get; set; } = "";
+    public Guid? OwnerId { get; init; }
     public List<QuizQuestion> Questions { get; init; } = new();
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 }

@@ -1,5 +1,7 @@
 @page "/quizzes/create"
 @rendermode InteractiveServer
+@attribute [Authorize]
+@using KahootClone.Auth
 @inject IQuizRepository QuizRepo
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -131,6 +133,7 @@
         public int CorrectIndex { get; set; } = 0;
     }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
     string _title = "";
     string? _error;
     string? _importMsg;
@@ -218,7 +221,9 @@
                 q.Options.Select((o, i) => new QuizOption(o.Trim(), i == q.CorrectIndex)).ToList(),
                 q.TimeLimitSec
             )).ToArray();
-            await QuizRepo.CreateAsync(_title.Trim(), dtos);
+            var userId = (await AuthState!).User.GetUserId();
+            if (userId is null) { _error = "Not signed in"; return; }
+            await QuizRepo.CreateAsync(_title.Trim(), dtos, userId.Value);
             Nav.NavigateTo("/quizzes");
         }
         catch (ArgumentException ex)

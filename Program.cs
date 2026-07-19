@@ -1,9 +1,11 @@
+using KahootClone.Auth;
 using KahootClone.Components;
 using KahootClone.Data;
 using KahootClone.Hubs;
 using KahootClone.Models;
 using KahootClone.Services;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -31,6 +33,51 @@ var connString = NormalizePostgresConnectionString(rawConn);
 builder.Services.AddDbContext<AppDbContext>(opts => opts.UseNpgsql(connString));
 builder.Services.AddScoped<IQuizRepository, QuizRepository>();
 
+builder.Services.AddCascadingAuthenticationState();
+
+builder.Services.AddIdentity<AppUser, IdentityRole<Guid>>(opts =>
+    {
+        opts.Password.RequiredLength = 8;
+        opts.Password.RequireDigit = true;
+        opts.Password.RequireNonAlphanumeric = false;
+        opts.Password.RequireUppercase = false;
+        opts.Password.RequireLowercase = false;
+        opts.User.RequireUniqueEmail = true;
+        opts.SignIn.RequireConfirmedEmail = false;
+    })
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddDefaultTokenProviders();
+
+builder.Services.ConfigureApplicationCookie(opts =>
+{
+    opts.Cookie.HttpOnly = true;
+    opts.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+    opts.Cookie.SameSite = SameSiteMode.Lax;
+    opts.ExpireTimeSpan = TimeSpan.FromDays(30);
+    opts.SlidingExpiration = true;
+    opts.LoginPath = "/login";
+    opts.LogoutPath = "/logout";
+    opts.AccessDeniedPath = "/login";
+});
+
+var googleClientId = builder.Configuration["Google:ClientId"]
+    ?? Environment.GetEnvironmentVariable("GOOGLE_CLIENT_ID");
+var googleClientSecret = builder.Configuration["Google:ClientSecret"]
+    ?? Environment.GetEnvironmentVariable("GOOGLE_CLIENT_SECRET");
+
+if (!string.IsNullOrEmpty(googleClientId) && !string.IsNullOrEmpty(googleClientSecret))
+{
+    builder.Services.AddAuthentication()
+        .AddGoogle(opts =>
+        {
+            opts.ClientId = googleClientId;
+            opts.ClientSecret = googleClientSecret;
+            opts.SaveTokens = false;
+        });
+}
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
@@ -48,6 +95,10 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.UseAntiforgery();
 
 app.MapStaticAssets();
@@ -55,6 +106,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.MapHub<GameHub>("/gamehub");
+app.MapAuthEndpoints();
 
 app.Run();
 

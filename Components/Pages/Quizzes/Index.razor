@@ -1,5 +1,7 @@
 @page "/quizzes"
 @rendermode InteractiveServer
+@attribute [Authorize]
+@using KahootClone.Auth
 @inject IQuizRepository QuizRepo
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -58,20 +60,24 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
     List<Quiz> _quizzes = [];
+    Guid? _userId;
 
     protected override async Task OnInitializedAsync()
     {
+        _userId = (await AuthState!).User.GetUserId();
         await Reload();
     }
 
     private async Task Delete(Guid id)
     {
+        if (_userId is null) return;
         bool ok = await JS.InvokeAsync<bool>("confirm", "Delete this quiz?");
         if (!ok) return;
-        await QuizRepo.DeleteAsync(id);
+        await QuizRepo.DeleteAsync(id, _userId.Value);
         await Reload();
     }
 
-    private async Task Reload() => _quizzes = (await QuizRepo.ListAsync()).ToList();
+    private async Task Reload() => _quizzes = (await QuizRepo.ListAsync(_userId)).ToList();
 }

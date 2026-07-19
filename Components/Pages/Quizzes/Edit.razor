@@ -1,5 +1,7 @@
 @page "/quizzes/{Id:guid}/edit"
 @rendermode InteractiveServer
+@attribute [Authorize]
+@using KahootClone.Auth
 @inject IQuizRepository QuizRepo
 @inject IGameService GameService
 @inject NavigationManager Nav
@@ -113,14 +115,18 @@
         public int CorrectIndex { get; set; } = 0;
     }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
     string _title = "";
     string? _error;
+    Guid? _userId;
     List<QuestionFormModel> _questions = [];
 
     protected override async Task OnParametersSetAsync()
     {
-        var quiz = await QuizRepo.GetAsync(Id);
+        _userId = (await AuthState!).User.GetUserId();
+        var quiz = await QuizRepo.GetAsync(Id, _userId);
         if (quiz == null) { Nav.NavigateTo("/quizzes"); return; }
+        if (quiz.OwnerId != _userId) { Nav.NavigateTo("/quizzes"); return; }
 
         _title = quiz.Title;
         _questions = quiz.Questions.Select(q =>
@@ -169,7 +175,8 @@
                 q.Options.Select((o, i) => new QuizOption(o.Trim(), i == q.CorrectIndex)).ToList(),
                 q.TimeLimitSec
             )).ToArray();
-            await QuizRepo.UpdateAsync(Id, _title.Trim(), dtos);
+            if (_userId is null) { _error = "Not signed in"; return; }
+            await QuizRepo.UpdateAsync(Id, _title.Trim(), dtos, _userId.Value);
             Nav.NavigateTo("/quizzes");
         }
         catch (Exception ex)
