@@ -526,6 +526,37 @@ Split hub or use `[AllowAnonymous]` per method — pick per-method for clarity.
 - Comment out `[Authorize]` attributes → immediate downgrade to anonymous
 - Identity tables left in DB (idempotent to re-enable later)
 
+### B.9 Hardening deltas from ClassQuiz review
+
+Reviewed ClassQuiz auth model (User + UserSession + auth_type enum). Copy shape, harden semantics. These deltas are Phase B scope.
+
+| # | ClassQuiz weakness / gap | VibeCheck Phase B rule |
+|---|---|---|
+| 1 | `auth_type` enum LOCAL/GOOGLE/GITHUB/CUSTOM (4 branches, GitHub/Custom untested) | `AuthType { Local, Google }` on `AppUser`. Skip GitHub/Custom. Set at register / first Google signin. Guard password-reset UI: hide for `Google` users. |
+| 2 | `password?` nullable — Google-only users have no password | Identity `PasswordHash` nullable natively. Register-with-Google skips password. Block "set-password" endpoint unless `AuthType == Local`. |
+| 3 | `google_uid` custom column duplicates Identity's `AspNetUserLogins.ProviderKey` | Do **not** add `GoogleUid`. Identity `ExternalLoginInfo` handles it. Query via `_userManager.FindByLoginAsync("Google", providerKey)`. |
+| 4 | `verified` field — email confirm optional in ClassQuiz | Plan already sets `RequireConfirmedEmail = false`. Doc as intentional V3 choice; revisit Phase F. |
+| 5 | `totp_secret` 2FA scaffolded but incomplete | Skip. Out of V3 scope. |
+| 6 | `UserSession` table for session tracking | Skip. Rely on Identity cookie + `LastLoginAt` column on `AppUser` (single field, updated on `SignInAsync`). |
+| 7 | Cookie `SecurePolicy = Always` breaks HTTP local dev | Env-split: `CookieSecurePolicy.SameAsRequest` in Development, `Always` in Production. |
+| 8 | Existing `QuizEntity` rows have no owner → nullable FK + backfill | Migration: `OwnerId Guid?` (nullable). Seed/demo quiz stays orphan → visible in a "public/legacy" bucket (`OwnerId IS NULL`). New quizzes require owner. |
+| 9 | Hub-level `[Authorize]` cascade risk | Attribute per-method. `JoinGame` / `SubmitAnswer` explicit `[AllowAnonymous]`. Grep-guard in acceptance. |
+| 10 | DataProtection keys on-disk → multi-VM restart logs everyone out | Phase B single-VM OK. **TODO Phase D/E:** persist keys to Postgres/Blob before scale-out. |
+| 11 | External login (Google) → account linking flow untested | Standard Identity flow: if Google email matches existing local account, prompt link. If new, create `AppUser` with `AuthType = Google`, `EmailConfirmed = true` (Google verified). |
+
+**Extra Phase B acceptance items** (append to B.7):
+- [ ] `AppUser.AuthType` populated correctly on register + Google signin
+- [ ] `QuizEntity.OwnerId` nullable — legacy/demo quizzes still visible
+- [ ] `JoinGame` + `SubmitAnswer` grep-confirmed `[AllowAnonymous]`
+- [ ] Cookie `Secure` policy env-split (Dev = SameAsRequest, Prod = Always)
+- [ ] Google user with matching email links to existing local account (no duplicate row)
+- [ ] `LastLoginAt` updated on successful sign-in
+
+Cross-phase reminders (not implemented in B):
+- Phase C: rate-limit `/login` + `/register` POST per-IP (see C.2 `login` policy)
+- Phase D/E: persist DataProtection keys to shared store before horizontal scale
+- Phase F: revisit `RequireConfirmedEmail = true` + email delivery (SendGrid / SES)
+
 ---
 
 ## Phase C — Security & Rate Limit (Days 10-11)
