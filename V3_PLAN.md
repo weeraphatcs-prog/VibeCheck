@@ -822,6 +822,29 @@ builder.Services.AddSignalR().AddStackExchangeRedis(redisConnStr);
 
 - Revert tuning params; app still runs
 
+### D.10 Hardening deltas (as shipped, commits `1b283f6` + `c3938c1`)
+
+Locked decisions (resume conversation 2026-07-20):
+
+| # | Decision | Rationale |
+|---|----------|-----------|
+| 1 | Load test tool = NBomber (over k6) | .NET native, reuses `Microsoft.AspNetCore.SignalR.Client`, no extra runtime install. Matches plan text. |
+| 2 | D.7 Redis backplane deferred (YAGNI) | Only add if load test proves single-node cannot hit targets. Same principle as V3_PLAN.md D.7. |
+| 3 | D.4 no TimerTick refactor needed | `GameHub.SendAsync("TimerTick", int secsLeft)` already delta-only (verified via grep). |
+| 4 | Blazor `.AddInteractiveServerComponents(o => ...)` (not `AddServerSideBlazor().AddCircuitOptions`) | Plan noted API drift for `.AddInteractiveServerComponents()`. In .NET 10 the options callback takes `CircuitOptions` directly — one-liner chain, no need for the older `AddServerSideBlazor` builder. |
+| 5 | `DetailedErrors` env-split (Dev only) on both Blazor + SignalR | Prevent stack-trace leakage in prod while keeping local debug ergonomic. |
+| 6 | Compression level `Fastest` for Brotli + Gzip | CPU cheap, ships bytes fast enough. `Optimal` starves Fly shared-cpu-1x. |
+| 7 | `UseResponseCompression` after `UseForwardedHeaders`, before migrations | Compression middleware wraps response; must run before endpoints, after proxy header parsing so `Content-Encoding` negotiation sees real client. |
+| 8 | Load test = separate `tests/LoadTest/` console (not in main solution) | Keeps prod build fast, avoids pulling NBomber into runtime deps. Run manually with env vars. |
+| 9 | Persistence hook (game-end → `GameHistoryEntity`/`PlayerResultEntity`) split off | Out of Phase D scope (tuning only). Track as Phase D follow-up. |
+| 10 | 500-concurrent run deferred | Requires (a) bumping `GameConstants.MaxPlayersPerSession` from 100, (b) `RATE_LIMIT_DISABLED=true` on server so ramp bursts aren't throttled by hub sliding window, (c) seeded prod session in Lobby phase. Run manually against Fly, copy report to `docs/loadtest-report.md` in follow-up. |
+
+Cross-phase reminders (not implemented in D):
+- Phase E: same tuning applies; add `ForwardedHeaders.KnownProxies` = Nginx IP
+- Phase E/D followup: game-end persistence hook
+- Phase E: DataProtection keys to Postgres before multi-VM
+- If load test fails targets: Phase D.7 Redis backplane + `AddStackExchangeRedis`
+
 ---
 
 ## Phase E — Oracle Cloud Migration (Days 16-19, Month 2)
